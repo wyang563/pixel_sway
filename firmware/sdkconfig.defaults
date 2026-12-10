@@ -1,0 +1,21 @@
+# Target: Waveshare ESP32-S3 RGB Matrix Driver Board (ESP32-S3-N32R16)
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Flash & custom 4 MB app partition (plenty of headroom for Wi-Fi + HUB75 DMA + TLS cert bundle)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Enable Mozilla root CA bundle for wss:// TLS verification (e.g., Fly.io / Let's Encrypt)
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# Enable USB Serial/JTAG console for flashing/monitoring over USB-C (/dev/ttyACM0)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Pure ESP-IDF build (disable Arduino/Adafruit-GFX dependency in ESP32-HUB75-MatrixPanel-DMA)
+CONFIG_ESP32_HUB75_USE_GFX=n
+
+# FreeRTOS tick rate for smoother frame timing in later steps
+CONFIG_FREERTOS_HZ=1000

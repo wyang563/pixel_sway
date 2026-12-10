@@ -1,0 +1,11 @@
+{
+  "description": "Pixels forced off (RGB 0,0,0) on the ESP32 display and host preview. Coordinates are 0-indexed: x in 0..63, board in 1..3 with local y in 0..31 (or omit board to use logical y in 0..95).",
+  "disabled_pixels": [
+    {
+      "board": 2,
+      "x": 63,
+      "y": 16,
+      "note": "Board 2 rightmost column, 17th row from top (0-based local y=16, logical y=48)"
+    }
+  ]
+}

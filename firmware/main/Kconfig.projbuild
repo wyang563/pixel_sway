@@ -1,0 +1,164 @@
+menu "Hypestar Configuration"
+
+    choice HYPESTAR_RUN_MODE
+        prompt "Firmware run mode"
+        default HYPESTAR_MODE_STEP4_WEBSOCKET
+        help
+            Select which bring-up milestone runs in app_main().
+
+        config HYPESTAR_MODE_STEP2_PANEL_TEST
+            bool "Step 2: Local 3-panel HUB75 test pattern"
+        config HYPESTAR_MODE_STEP3_TCP_TEST
+            bool "Step 3: Home Wi-Fi + two-way TCP probe"
+        config HYPESTAR_MODE_STEP4_WEBSOCKET
+            bool "Step 4+: Outbound WebSocket live HUB75 display"
+    endchoice
+
+    menu "Wi-Fi & Network (Step 3+)"
+        config HYPESTAR_WIFI_SSID
+            string "2.4 GHz Wi-Fi SSID"
+            default ""
+            help
+                Home 2.4 GHz Wi-Fi network name. Saved in firmware/sdkconfig (gitignored).
+
+        config HYPESTAR_WIFI_PASSWORD
+            string "Wi-Fi password"
+            default ""
+            help
+                Home Wi-Fi password. Saved in firmware/sdkconfig (gitignored).
+
+        config HYPESTAR_SERVER_HOST
+            string "Ubuntu host IPv4 address"
+            default "192.168.0.38"
+            help
+                IPv4 address of your Ubuntu machine on the same LAN (check via `ip -4 addr`).
+
+        config HYPESTAR_SERVER_PORT
+            int "TCP test port (Step 3)"
+            default 3333
+            range 1 65535
+            help
+                Port the Ubuntu listener (`nc -l <ip> 3333` or `uv run tcp_test_server.py`) binds to.
+
+        config HYPESTAR_WS_URI
+            string "WebSocket server URI (Step 4+)"
+            default "ws://192.168.0.38:8766"
+            help
+                Outbound WebSocket endpoint on your Ubuntu host (ws://...) or Fly.io (wss://not-brainrot.fly.dev/ws/led).
+
+        config HYPESTAR_WS_AUTH_TOKEN
+            string "WebSocket Bearer auth token (optional, required for Fly.io)"
+            default ""
+            help
+                If non-empty, sent as 'Authorization: Bearer <token>' on the WebSocket handshake.
+                Saved only in firmware/sdkconfig (gitignored).
+
+        config HYPESTAR_WS_PING_INTERVAL_SEC
+            int "WebSocket keepalive ping interval (seconds, 0=disabled)"
+            default 20
+            range 0 300
+            help
+                Sends periodic WebSocket pings so reverse proxies (like Fly Proxy) keep idle
+                display connections open.
+
+        config HYPESTAR_DOORBELL_URL
+            string "Cloudflare Worker doorbell URL (optional; keeps Fly.io stopped when idle)"
+            default ""
+            help
+                If non-empty, the ESP32 polls this URL every HYPESTAR_DOORBELL_POLL_SEC seconds
+                and only connects to HYPESTAR_WS_URI when it returns "1".
+
+        config HYPESTAR_DOORBELL_POLL_SEC
+            int "Doorbell poll interval while idle (seconds)"
+            default 5
+            range 1 60
+
+        config HYPESTAR_DISCONNECT_BLANK_SEC
+            int "Auto-blank display after disconnect (seconds, 0=never)"
+            default 10
+            range 0 3600
+            help
+                Hold the last image during brief drops, then blank both DMA buffers to black
+                if the server stays disconnected longer than this many seconds.
+    endmenu
+
+    menu "HUB75 Display (Step 2+)"
+        config HYPESTAR_PANEL_WIDTH
+            int "Single panel width (pixels)"
+            default 64
+            range 16 128
+
+        config HYPESTAR_PANEL_HEIGHT
+            int "Single panel height (pixels)"
+            default 32
+            range 16 64
+
+        config HYPESTAR_PANEL_CHAIN
+            int "Number of vertically stacked chained panels (1..3)"
+            default 3
+            range 1 3
+
+        config HYPESTAR_BOARD1_UPSIDE_DOWN
+            bool "Board 1 (top, connected to ESP32) is mounted upside down (180 deg)"
+            default y
+
+        config HYPESTAR_BOARD2_UPSIDE_DOWN
+            bool "Board 2 (middle) is mounted upside down (180 deg)"
+            default n
+
+        config HYPESTAR_BOARD3_UPSIDE_DOWN
+            bool "Board 3 (bottom, end of chain) is mounted upside down (180 deg)"
+            default y
+
+        config HYPESTAR_BRIGHTNESS
+            int "Initial LED brightness (0..255)"
+            default 64
+            range 1 255
+
+        menu "HUB75 GPIO Pinout (Waveshare ESP32-S3 RGB Matrix Driver Board defaults)"
+            config HYPESTAR_PIN_R1
+                int "R1 GPIO"
+                default 4
+            config HYPESTAR_PIN_G1
+                int "G1 GPIO"
+                default 5
+            config HYPESTAR_PIN_B1
+                int "B1 GPIO"
+                default 6
+            config HYPESTAR_PIN_R2
+                int "R2 GPIO"
+                default 7
+            config HYPESTAR_PIN_G2
+                int "G2 GPIO"
+                default 15
+            config HYPESTAR_PIN_B2
+                int "B2 GPIO"
+                default 16
+            config HYPESTAR_PIN_A
+                int "Address A GPIO"
+                default 18
+            config HYPESTAR_PIN_B
+                int "Address B GPIO"
+                default 8
+            config HYPESTAR_PIN_C
+                int "Address C GPIO"
+                default 3
+            config HYPESTAR_PIN_D
+                int "Address D GPIO"
+                default 42
+            config HYPESTAR_PIN_E
+                int "Address E GPIO (-1 for 64x32 1/16 scan; 9 for 64x64)"
+                default -1
+            config HYPESTAR_PIN_LAT
+                int "LAT (STB) GPIO"
+                default 40
+            config HYPESTAR_PIN_OE
+                int "OE GPIO"
+                default 2
+            config HYPESTAR_PIN_CLK
+                int "CLK GPIO"
+                default 41
+        endmenu
+    endmenu
+
+endmenu

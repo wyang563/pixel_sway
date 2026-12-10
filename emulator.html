@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hypestar HUB75 LED Board Emulator</title>
+  <style>
+    :root {
+      --bg: #0f1218;
+      --panel: #171c26;
+      --border: #283142;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #182030 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: auto 320px;
+      gap: 24px;
+      align-items: start;
+      max-width: 1080px;
+      width: 100%;
+    }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; justify-items: center; }
+    }
+    .board-shell {
+      position: relative;
+      background: #0a0c10;
+      padding: 18px;
+      border-radius: 14px;
+      border: 2px solid #232a36;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .canvas-wrap {
+      position: relative;
+      line-height: 0;
+      background: #050608;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+    }
+    .seam-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+    }
+    .seam-band {
+      flex: 1;
+      position: relative;
+      border-bottom: 1px dashed rgba(56, 189, 248, 0.45);
+    }
+    .seam-band:last-child { border-bottom: none; }
+    .seam-label {
+      position: absolute;
+      right: 6px;
+      top: 4px;
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: rgba(186, 230, 253, 0.85);
+      background: rgba(10, 12, 16, 0.72);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .board-caption {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .hud {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      width: 100%;
+    }
+    .hud h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #232b3a;
+      color: var(--muted);
+    }
+    .badge.ok { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .badge.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .badge.err { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    input[type="text"], select {
+      width: 100%;
+      background: #0e131b;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    button {
+      background: #232d3f;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { background: #2d3a50; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat {
+      background: #0e131b;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .stat-k { font-size: 11px; color: var(--muted); }
+    .stat-v {
+      font-size: 15px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-top: 2px;
+    }
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 5px;
+    }
+    .swatch {
+      aspect-ratio: 1;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      position: relative;
+      cursor: default;
+    }
+    .swatch span {
+      position: absolute;
+      bottom: 1px;
+      right: 3px;
+      font-size: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: rgba(255, 255, 255, 0.85);
+      text-shadow: 0 1px 2px #000;
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .hint code {
+      color: #bae6fd;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="board-shell">
+      <div class="canvas-wrap">
+        <canvas id="ledCanvas"></canvas>
+        <div id="seamOverlay" class="seam-overlay"></div>
+      </div>
+      <div id="boardCaption" class="board-caption">64 × 96 · 3× Waveshare 64×32 P3 HUB75</div>
+    </div>
+
+    <aside class="hud">
+      <h1>
+        <span>HUB75 Emulator</span>
+        <span id="statusBadge" class="badge warn">Connecting…</span>
+      </h1>
+
+      <div class="section">
+        <div class="label">WebSocket Server</div>
+        <div class="row">
+          <input id="wsUrl" type="text" value="__DEFAULT_WS_URL__" />
+          <button id="connectBtn" class="primary">Connect</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="label">Panel Stack &amp; Display</div>
+        <div class="row">
+          <select id="panelCount">
+            <option value="3" selected>3 panels (64 × 96)</option>
+            <option value="2">2 panels (64 × 64)</option>
+            <option value="1">1 panel (64 × 32)</option>
+          </select>
+          <select id="renderMode">
+            <option value="led" selected>LED Dots</option>
+            <option value="pixel">Crisp Pixels</option>
+          </select>
+        </div>
+        <label class="toggle-row">
+          <span>Show Board 1–3 seams</span>
+          <input id="showSeams" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Auto-blank after 10s disconnect</span>
+          <input id="autoBlank" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div class="section">
+        <div class="label">Live Telemetry</div>
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-k">Frame #</div>
+            <div id="statFrame" class="stat-v">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-k">Measured FPS</div>
+            <div id="statFps" class="stat-v">0.0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-k">p95 Interval</div>
+            <div id="statP95" class="stat-v">— ms</div>
+          </div>
+          <div class="stat">
+            <div class="stat-k">Presented</div>
+            <div id="statTotal" class="stat-v">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="label">Active 16-Color Palette (0x01)</div>
+        <div id="paletteGrid" class="palette-grid"></div>
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <button id="testPatternBtn" style="flex:1">Local Test Pattern</button>
+          <button id="blankBtn" style="flex:1">Blank</button>
+        </div>
+        <div class="hint">
+          Acts as a virtual ESP32 client (<code>0x03</code> hello → <code>0x01</code> palette → <code>0x02</code> 4-bit frames).
+          Start <code>uv run play_animation.py</code> or <code>uv run server.py</code> to stream live without powering the hardware.
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const PANEL_W = 64;
+    const PANEL_H = 32;
+    const CELL_PX = 8; // 64*8 = 512px wide, 96*8 = 768px tall
+
+    const C64_PALETTE = [
+      [0x00, 0x00, 0x00], [0xFF, 0xFF, 0xFF], [0x81, 0x33, 0x38], [0x75, 0xCE, 0xC8],
+      [0x8E, 0x3C, 0x97], [0x56, 0xAC, 0x4D], [0x2E, 0x2C, 0x9B], [0xED, 0xF1, 0x71],
+      [0x8E, 0x50, 0x29], [0x55, 0x38, 0x00], [0xC4, 0x6C, 0x71], [0x4A, 0x4A, 0x4A],
+      [0x7B, 0x7B, 0x7B], [0xA9, 0xFF, 0x9F], [0x70, 0x6D, 0xEB], [0xB2, 0xB2, 0xB2],
+    ];
+
+    const canvas = document.getElementById("ledCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const seamOverlay = document.getElementById("seamOverlay");
+    const boardCaption = document.getElementById("boardCaption");
+    const statusBadge = document.getElementById("statusBadge");
+    const wsUrlInput = document.getElementById("wsUrl");
+    const connectBtn = document.getElementById("connectBtn");
+    const panelCountEl = document.getElementById("panelCount");
+    const renderModeEl = document.getElementById("renderMode");
+    const showSeamsEl = document.getElementById("showSeams");
+    const autoBlankEl = document.getElementById("autoBlank");
+    const paletteGrid = document.getElementById("paletteGrid");
+    const statFrame = document.getElementById("statFrame");
+    const statFps = document.getElementById("statFps");
+    const statP95 = document.getElementById("statP95");
+    const statTotal = document.getElementById("statTotal");
+
+    let logicalW = PANEL_W;
+    let logicalH = PANEL_H * 3;
+    let palette = C64_PALETTE.map(c => [...c]);
+    let hasPalette = false;
+    let pixels = new Uint8Array(logicalW * logicalH);
+
+    let ws = null;
+    let reconnectTimer = null;
+    let blankTimer = null;
+    let totalPresented = 0;
+    let lastFrameTs = null;
+    let frameTimes = [];
+    let frameIntervals = [];
+
+    function rgbHex([r, g, b]) {
+      return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+    }
+
+    function updatePaletteHud() {
+      paletteGrid.innerHTML = "";
+      palette.forEach((rgb, idx) => {
+        const div = document.createElement("div");
+        div.className = "swatch";
+        div.style.backgroundColor = rgbHex(rgb);
+        div.title = `Index ${idx}: ${rgbHex(rgb)} (${rgb.join(", ")})`;
+        div.innerHTML = `<span>${idx}</span>`;
+        paletteGrid.appendChild(div);
+      });
+    }
+
+    function updateBoardGeometry() {
+      const count = parseInt(panelCountEl.value, 10);
+      logicalW = PANEL_W;
+      logicalH = PANEL_H * count;
+      pixels = new Uint8Array(logicalW * logicalH);
+      canvas.width = logicalW * CELL_PX;
+      canvas.height = logicalH * CELL_PX;
+      boardCaption.textContent = `${logicalW} × ${logicalH} · ${count}× Waveshare 64×32 P3 HUB75`;
+
+      seamOverlay.innerHTML = "";
+      const orientations = ["180°", "0°", "180°"];
+      for (let i = 0; i < count; i++) {
+        const band = document.createElement("div");
+        band.className = "seam-band";
+        band.innerHTML = `<span class="seam-label">Board ${i + 1} (${orientations[i]})</span>`;
+        seamOverlay.appendChild(band);
+      }
+      seamOverlay.style.display = showSeamsEl.checked ? "flex" : "none";
+      renderBoard();
+    }
+
+    function renderBoard() {
+      const mode = renderModeEl.value;
+      ctx.fillStyle = "#06080b";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (mode === "pixel") {
+        for (let y = 0; y < logicalH; y++) {
+          const row = y * logicalW;
+          for (let x = 0; x < logicalW; x++) {
+            const [r, g, b] = palette[pixels[row + x] & 0x0F];
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x * CELL_PX, y * CELL_PX, CELL_PX, CELL_PX);
+          }
+        }
+        return;
+      }
+
+      // LED Matrix dot mode: matte dark diodes with subtle pitch spacing and soft glow
+      const radius = CELL_PX * 0.37;
+      const half = CELL_PX * 0.5;
+      for (let y = 0; y < logicalH; y++) {
+        const row = y * logicalW;
+        const cy = y * CELL_PX + half;
+        for (let x = 0; x < logicalW; x++) {
+          const [r, g, b] = palette[pixels[row + x] & 0x0F];
+          const cx = x * CELL_PX + half;
+          if (r === 0 && g === 0 && b === 0) {
+            ctx.fillStyle = "#12161d";
+          } else {
+            // Soft outer halo for lit LEDs
+            ctx.fillStyle = `rgba(${r},${g},${b},0.22)`;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          }
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function setStatus(text, cls) {
+      statusBadge.textContent = text;
+      statusBadge.className = `badge ${cls}`;
+    }
+
+    function recordFrameStats(frameNum) {
+      const now = performance.now();
+      totalPresented += 1;
+      statFrame.textContent = `#${frameNum}`;
+      statTotal.textContent = String(totalPresented);
+
+      if (lastFrameTs !== null) {
+        frameIntervals.push(now - lastFrameTs);
+        if (frameIntervals.length > 120) frameIntervals.shift();
+        const sorted = [...frameIntervals].sort((a, b) => a - b);
+        const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+        statP95.textContent = `${p95.toFixed(1)} ms`;
+      }
+      lastFrameTs = now;
+
+      frameTimes.push(now);
+      const cutoff = now - 1000;
+      while (frameTimes.length > 0 && frameTimes[0] < cutoff) frameTimes.shift();
+      statFps.textContent = frameTimes.length.toFixed(1);
+    }
+
+    function handleBinaryMessage(buffer) {
+      const bytes = new Uint8Array(buffer);
+      if (bytes.length === 0) return;
+      const msgType = bytes[0];
+
+      if (msgType === 0x01) {
+        if (bytes.length !== 49) return;
+        for (let i = 0; i < 16; i++) {
+          palette[i] = [bytes[1 + i * 3], bytes[2 + i * 3], bytes[3 + i * 3]];
+        }
+        hasPalette = true;
+        updatePaletteHud();
+        return;
+      }
+
+      if (msgType === 0x02) {
+        if (!hasPalette) return;
+        const pixelCount = logicalW * logicalH;
+        const expectedLen = 5 + Math.ceil(pixelCount / 2);
+        if (bytes.length !== expectedLen) return;
+        const view = new DataView(buffer);
+        const frameNum = view.getUint32(1, false);
+        let p = 0;
+        for (let i = 5; i < bytes.length && p < pixelCount; i++) {
+          const byte = bytes[i];
+          pixels[p++] = (byte >> 4) & 0x0F;
+          if (p < pixelCount) pixels[p++] = byte & 0x0F;
+        }
+        renderBoard();
+        recordFrameStats(frameNum);
+      }
+    }
+
+    function sendHello() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const hello = new Uint8Array([
+        0x03,
+        (logicalW >> 8) & 0xFF, logicalW & 0xFF,
+        (logicalH >> 8) & 0xFF, logicalH & 0xFF,
+      ]);
+      ws.send(hello);
+    }
+
+    function scheduleAutoBlank() {
+      clearTimeout(blankTimer);
+      if (!autoBlankEl.checked) return;
+      blankTimer = setTimeout(() => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          blankBoard();
+        }
+      }, 10000);
+    }
+
+    function blankBoard() {
+      palette = Array.from({ length: 16 }, () => [0, 0, 0]);
+      pixels.fill(0);
+      updatePaletteHud();
+      renderBoard();
+    }
+
+    function drawLocalTestPattern() {
+      palette = C64_PALETTE.map(c => [...c]);
+      hasPalette = true;
+      for (let y = 0; y < logicalH; y++) {
+        const cr = Math.floor((y * 4) / logicalH);
+        for (let x = 0; x < logicalW; x++) {
+          const cc = Math.floor((x * 4) / logicalW);
+          pixels[y * logicalW + x] = cr * 4 + cc;
+        }
+      }
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 4; x++) pixels[y * logicalW + x] = 1;
+      }
+      for (let x = 0; x < logicalW; x++) {
+        pixels[(logicalH - 1) * logicalW + x] = x % 2 === 0 ? 1 : 0;
+      }
+      updatePaletteHud();
+      renderBoard();
+    }
+
+    function connect() {
+      clearTimeout(reconnectTimer);
+      clearTimeout(blankTimer);
+      if (ws) {
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.close();
+      }
+
+      const url = wsUrlInput.value.trim();
+      setStatus("Connecting…", "warn");
+      try {
+        ws = new WebSocket(url);
+      } catch (e) {
+        setStatus("Invalid URL", "err");
+        return;
+      }
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        clearTimeout(blankTimer);
+        lastFrameTs = null;
+        frameTimes = [];
+        frameIntervals = [];
+        setStatus("Connected", "ok");
+        sendHello();
+      };
+
+      ws.onmessage = (evt) => {
+        if (evt.data instanceof ArrayBuffer) {
+          handleBinaryMessage(evt.data);
+        }
+      };
+
+      ws.onerror = () => {
+        setStatus("Error", "err");
+      };
+
+      ws.onclose = () => {
+        setStatus("Reconnecting…", "warn");
+        scheduleAutoBlank();
+        reconnectTimer = setTimeout(connect, 2000);
+      };
+    }
+
+    connectBtn.addEventListener("click", connect);
+    wsUrlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+    panelCountEl.addEventListener("change", () => { updateBoardGeometry(); connect(); });
+    renderModeEl.addEventListener("change", renderBoard);
+    showSeamsEl.addEventListener("change", () => {
+      seamOverlay.style.display = showSeamsEl.checked ? "flex" : "none";
+    });
+    document.getElementById("testPatternBtn").addEventListener("click", drawLocalTestPattern);
+    document.getElementById("blankBtn").addEventListener("click", blankBoard);
+
+    updatePaletteHud();
+    updateBoardGeometry();
+    connect();
+  </script>
+</body>
+</html>

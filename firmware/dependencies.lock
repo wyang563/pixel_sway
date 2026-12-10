@@ -1,0 +1,33 @@
+dependencies:
+  ESP32-HUB75-MatrixPanel-DMA:
+    component_hash: b3ee0c771fb6f3b516dd389e4e4330711e2a9acd01ddc180b58b80a901d57198
+    dependencies:
+    - name: idf
+      require: public
+      version: '>=5.0,<7.0'
+    source:
+      git: https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA.git
+      path: .
+      type: git
+    version: 4f0cb20b727cc5780857be44a80a8e2b379a0e45
+  espressif/esp_websocket_client:
+    component_hash: dc00233af846f3a744ada283a300e0d586040aadc3ee67361645ecdce4523672
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.8.0
+  idf:
+    source:
+      type: idf
+    version: 5.4.5
+direct_dependencies:
+- ESP32-HUB75-MatrixPanel-DMA
+- espressif/esp_websocket_client
+- idf
+manifest_hash: 3c597244c09b9c0a7151e10babc962fe6a0f18806ff92e190ec26f2067bc72d8
+target: esp32s3
+version: 2.0.0
