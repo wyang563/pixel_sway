@@ -19,6 +19,7 @@ class PixelMask {
         width_ = layout.logical_width();
         height_ = layout.logical_height();
         disabled_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0);
+        row_has_disabled_.assign(static_cast<size_t>(height_), 0);
         count_ = 0;
 
         if (!json_text) {
@@ -59,6 +60,7 @@ class PixelMask {
                                        static_cast<size_t>(x);
                     if (!disabled_[idx]) {
                         disabled_[idx] = 1;
+                        row_has_disabled_[static_cast<size_t>(y)] = 1;
                         ++count_;
                         ESP_LOGI(kTag, "Disabled pixel at logical (%d, %d)", x, y);
                     }
@@ -78,12 +80,20 @@ class PixelMask {
         return disabled_[static_cast<size_t>(y) * static_cast<size_t>(width_) + static_cast<size_t>(x)] != 0;
     }
 
+    inline bool row_has_disabled(int16_t y) const {
+        if (count_ == 0 || y < 0 || y >= height_) {
+            return false;
+        }
+        return row_has_disabled_[static_cast<size_t>(y)] != 0;
+    }
+
     size_t count() const { return count_; }
 
   private:
     int16_t width_ = 0;
     int16_t height_ = 0;
     std::vector<uint8_t> disabled_;
+    std::vector<uint8_t> row_has_disabled_;
     size_t count_ = 0;
 };
 

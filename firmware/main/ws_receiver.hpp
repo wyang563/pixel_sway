@@ -6,17 +6,18 @@
 #include <string_view>
 #include <vector>
 
-#include "ESP32-HUB75-MatrixPanel-I2S-DMA.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_websocket_client.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "doorbell.hpp"
+#include "fast_display.hpp"
 #include "panel_layout.hpp"
 #include "pixel_mask.hpp"
 #include "wire_format.hpp"
@@ -31,7 +32,7 @@ struct PendingFrame {
 };
 
 struct WsReceiverContext {
-    MatrixPanel_I2S_DMA* display = nullptr;
+    FastHub75Display* display = nullptr;
     VerticalChainLayout layout{};
     const PixelMask* pixel_mask = nullptr;
     esp_websocket_client_handle_t client = nullptr;
@@ -138,6 +139,13 @@ inline void display_task_fn(void* arg) {
     const int16_t height = ctx.layout.logical_height();
     std::vector<uint8_t> local_payload(frame_payload_bytes(width, height), 0);
 
+    // Rate-limited per-second telemetry so serial logging never throttles 40-60+ FPS streaming.
+    int64_t stats_window_start_us = 0;
+    uint32_t stats_frames = 0;
+    int64_t stats_draw_sum_us = 0;
+    int64_t stats_flip_sum_us = 0;
+    uint64_t stats_px_sum = 0;
+
     while (true) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
 
@@ -161,9 +169,7 @@ inline void display_task_fn(void* arg) {
                 ctx.disconnected_since_us > 0) {
                 const int64_t elapsed_us = esp_timer_get_time() - ctx.disconnected_since_us;
                 if (elapsed_us >= static_cast<int64_t>(ctx.disconnect_blank_sec) * 1000000LL) {
-                    ctx.display->clearScreen();
-                    ctx.display->flipDMABuffer();
-                    ctx.display->clearScreen();
+                    ctx.display->blank_both_buffers();
                     ctx.blanked_while_disconnected = true;
                     ESP_LOGI(
                         kWsTag,
@@ -175,31 +181,50 @@ inline void display_task_fn(void* arg) {
             continue;
         }
 
-        const int64_t t0 = esp_timer_get_time();
-        for (int16_t y = 0; y < height; ++y) {
-            const size_t row_base = static_cast<size_t>(y) * static_cast<size_t>(width);
-            for (int16_t x = 0; x < width; ++x) {
-                const DmaCoord dma = ctx.layout.logical_to_dma(x, y);
-                if (ctx.pixel_mask && ctx.pixel_mask->is_disabled(x, y)) {
-                    ctx.display->drawPixelRGB888(dma.x, dma.y, 0, 0, 0);
-                    continue;
-                }
-                const uint8_t color_idx = packed_pixel_at(local_payload.data(), row_base + static_cast<size_t>(x));
-                const Rgb& c = local_palette[color_idx];
-                ctx.display->drawPixelRGB888(dma.x, dma.y, c.r, c.g, c.b);
-            }
-        }
-        ctx.display->flipDMABuffer();
-        const int64_t draw_us = esp_timer_get_time() - t0;
+        const PresentTimings timings = ctx.display->present_packed_frame(
+            ctx.layout,
+            local_palette,
+            local_payload.data(),
+            ctx.pixel_mask
+        );
         ctx.frames_presented++;
 
-        ESP_LOGI(
-            kWsTag,
-            "Presented frame #%u (total=%u, draw=%lld us)",
-            static_cast<unsigned>(frame_number),
-            static_cast<unsigned>(ctx.frames_presented),
-            static_cast<long long>(draw_us)
-        );
+        const int64_t now_us = esp_timer_get_time();
+        if (stats_window_start_us == 0) {
+            stats_window_start_us = now_us;
+            ESP_LOGI(
+                kWsTag,
+                "Presented first frame #%u (draw=%lld us, flip=%lld us, px=%u)",
+                static_cast<unsigned>(frame_number),
+                static_cast<long long>(timings.draw_us),
+                static_cast<long long>(timings.flip_us),
+                static_cast<unsigned>(timings.pixels_updated)
+            );
+        } else {
+            stats_frames++;
+            stats_draw_sum_us += timings.draw_us;
+            stats_flip_sum_us += timings.flip_us;
+            stats_px_sum += timings.pixels_updated;
+            const int64_t elapsed_us = now_us - stats_window_start_us;
+            if (elapsed_us >= 1000000LL && stats_frames > 0) {
+                const double fps = (static_cast<double>(stats_frames) * 1000000.0) / static_cast<double>(elapsed_us);
+                ESP_LOGI(
+                    kWsTag,
+                    "Stream: %.1f FPS | #%u (total=%u) | avg draw=%lld us, flip=%lld us, px=%u",
+                    fps,
+                    static_cast<unsigned>(frame_number),
+                    static_cast<unsigned>(ctx.frames_presented),
+                    static_cast<long long>(stats_draw_sum_us / stats_frames),
+                    static_cast<long long>(stats_flip_sum_us / stats_frames),
+                    static_cast<unsigned>(stats_px_sum / stats_frames)
+                );
+                stats_window_start_us = now_us;
+                stats_frames = 0;
+                stats_draw_sum_us = 0;
+                stats_flip_sum_us = 0;
+                stats_px_sum = 0;
+            }
+        }
     }
 }
 
@@ -218,13 +243,15 @@ inline void ws_event_handler(
             ctx.is_connected = true;
             ctx.disconnected_since_us = 0;
             ctx.blanked_while_disconnected = false;
+            // Disable Wi-Fi modem sleep while streaming to eliminate 100 ms DTIM beacon stalls.
+            esp_wifi_set_ps(WIFI_PS_NONE);
             const auto hello = encode_hello(
                 static_cast<uint16_t>(ctx.layout.logical_width()),
                 static_cast<uint16_t>(ctx.layout.logical_height())
             );
             ESP_LOGI(
                 kWsTag,
-                "WebSocket connected; reporting dimensions %dx%d",
+                "WebSocket connected (WIFI_PS_NONE); reporting dimensions %dx%d",
                 ctx.layout.logical_width(),
                 ctx.layout.logical_height()
             );
@@ -238,7 +265,8 @@ inline void ws_event_handler(
         }
         case WEBSOCKET_EVENT_DISCONNECTED:
         case WEBSOCKET_EVENT_CLOSED:
-            ESP_LOGW(kWsTag, "WebSocket closed/disconnected — discarding partial rx, holding last image");
+            ESP_LOGW(kWsTag, "WebSocket closed/disconnected — restoring WIFI_PS_MIN_MODEM, holding last image");
+            esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
             reset_partial_rx(ctx);
             ctx.is_connected = false;
             if (ctx.disconnected_since_us == 0) {
@@ -301,7 +329,10 @@ inline esp_websocket_client_handle_t create_ws_client(WsReceiverContext& ctx, bo
     ws_cfg.uri = ctx.ws_uri.c_str();
     ws_cfg.reconnect_timeout_ms = 2000;
     ws_cfg.network_timeout_ms = 5000;
-    ws_cfg.buffer_size = 4096;
+    ws_cfg.buffer_size = 8192;
+    ws_cfg.task_core_id_set = true;
+    ws_cfg.task_core_id = 0;
+    ws_cfg.task_prio = 6;
     ws_cfg.disable_auto_reconnect = !auto_reconnect;
     ws_cfg.enable_close_reconnect = auto_reconnect;
 
@@ -360,7 +391,7 @@ inline void doorbell_supervisor_task(void* arg) {
 }  // namespace detail
 
 inline void start_ws_receiver(
-    MatrixPanel_I2S_DMA* display,
+    FastHub75Display* display,
     const VerticalChainLayout& layout,
     const char* ws_uri,
     int disconnect_blank_sec = 10,
@@ -397,7 +428,7 @@ inline void start_ws_receiver(
     xTaskCreatePinnedToCore(
         &detail::display_task_fn,
         "hypestar_disp",
-        4096,
+        6144,
         ctx,
         5,
         &ctx->display_task,

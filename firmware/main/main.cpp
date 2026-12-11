@@ -2,11 +2,13 @@
 #include <vector>
 
 #include "ESP32-HUB75-MatrixPanel-I2S-DMA.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "fast_display.hpp"
 #include "panel_layout.hpp"
 #include "pixel_mask.hpp"
 #include "tcp_probe.hpp"
@@ -46,7 +48,7 @@ constexpr hypestar::VerticalChainLayout kLayout = {
     },
 };
 
-MatrixPanel_I2S_DMA* init_hub75_display() {
+hypestar::FastHub75Display* init_hub75_display() {
     ESP_LOGI(
         kTag,
         "Panel config: %d chained panels (%dx%d each) -> logical %dx%d, DMA strip %dx%d",
@@ -90,18 +92,29 @@ MatrixPanel_I2S_DMA* init_hub75_display() {
     HUB75_I2S_CFG mxconfig(kLayout.panel_width, kLayout.panel_height, kLayout.panel_count, pins);
     mxconfig.double_buff = true;
     mxconfig.clkphase = false;
+    mxconfig.i2sspeed = HUB75_I2S_CFG::HZ_15M;  // 16 MHz shift clock (safe for 3-panel chain)
+    mxconfig.latch_blanking = 4;
+    mxconfig.min_refresh_rate = 180;
+    mxconfig.setPixelColorDepthBits(6);         // 6-bit/channel (262k RGB) frees 24 KB SRAM & hits ~285 Hz
 
-    auto* display = new MatrixPanel_I2S_DMA(mxconfig);
+    auto* display = new hypestar::FastHub75Display(mxconfig);
     if (!display->begin()) {
         ESP_LOGE(kTag, "MatrixPanel_I2S_DMA::begin() failed — check RAM/pin config");
         delete display;
         return nullptr;
     }
     display->setBrightness8(CONFIG_HYPESTAR_BRIGHTNESS);
-    display->clearScreen();
-    display->flipDMABuffer();
-    display->clearScreen();
+    display->init_frame_cache(kLayout);
+    display->blank_both_buffers();
     g_pixel_mask.init(kLayout, disabled_pixels_json_start);
+    ESP_LOGI(
+        kTag,
+        "HUB75 ready: %d Hz refresh, %u-bit depth, lsbMsbTransitionBit=%d, free internal heap=%u bytes",
+        display->calculated_refresh_rate,
+        static_cast<unsigned>(mxconfig.getPixelColorDepthBits()),
+        display->get_lsbMsbTransitionBit(),
+        static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))
+    );
     return display;
 }
 
