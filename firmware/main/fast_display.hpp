@@ -18,6 +18,7 @@ struct PresentTimings {
     int64_t draw_us = 0;
     int64_t flip_us = 0;
     uint32_t pixels_updated = 0;
+    bool skipped = false;
 };
 
 // High-FPS HUB75 wrapper using MatrixPanel_I2S_DMA's protected hlineDMA() and
@@ -32,22 +33,27 @@ public:
     void init_frame_cache(const VerticalChainLayout& layout) {
         const size_t total_px =
             static_cast<size_t>(layout.logical_width()) * static_cast<size_t>(layout.logical_height());
+        const size_t packed_bytes = frame_payload_bytes(layout.logical_width(), layout.logical_height());
         slot_indices_[0].assign(total_px, 0xFF);
         slot_indices_[1].assign(total_px, 0xFF);
+        front_packed_.assign(packed_bytes, 0);
         slot_valid_[0] = false;
         slot_valid_[1] = false;
+        front_valid_ = false;
         back_slot_ = 0;
     }
 
     void invalidate_cache() {
         slot_valid_[0] = false;
         slot_valid_[1] = false;
+        front_valid_ = false;
     }
 
     // Clears both front and back DMA buffers and resets the diff cache.
     void blank_both_buffers() {
         clearScreen();
         flipDMABuffer();
+        back_slot_ ^= 1;
         clearScreen();
         invalidate_cache();
     }
@@ -65,6 +71,18 @@ public:
         const int16_t panel_w = layout.panel_width;
         const int16_t panel_h = layout.panel_height;
         const int16_t panel_count = layout.panel_count;
+        const size_t payload_bytes = frame_payload_bytes(layout.logical_width(), layout.logical_height());
+
+        // Front-buffer equality short-circuit: if the incoming frame is byte-for-byte identical
+        // to what is already displayed on the visible front buffer, skip both drawing and the
+        // blocking ~3.5-7 ms flipDMABuffer() wait.
+        if (front_valid_ && front_packed_.size() == payload_bytes &&
+            palettes_equal(front_palette_, palette) &&
+            std::memcmp(payload, front_packed_.data(), payload_bytes) == 0) {
+            timings.skipped = true;
+            timings.draw_us = esp_timer_get_time() - t_draw_start;
+            return timings;
+        }
 
         // 17th entry (index 16) is the masked-off black sentinel.
         std::array<Rgb, 17> colors{};
@@ -174,6 +192,12 @@ public:
         back_slot_ ^= 1;
         const int64_t t_end = esp_timer_get_time();
 
+        if (front_packed_.size() == payload_bytes) {
+            std::memcpy(front_packed_.data(), payload, payload_bytes);
+            front_palette_ = palette;
+            front_valid_ = true;
+        }
+
         timings.draw_us = t_flip_start - t_draw_start;
         timings.flip_us = t_end - t_flip_start;
         return timings;
@@ -187,6 +211,9 @@ private:
     std::array<std::vector<uint8_t>, 2> slot_indices_{};
     std::array<Palette, 2> slot_palette_{};
     std::array<bool, 2> slot_valid_{false, false};
+    std::vector<uint8_t> front_packed_{};
+    Palette front_palette_{};
+    bool front_valid_ = false;
     uint8_t back_slot_ = 0;
 };
 

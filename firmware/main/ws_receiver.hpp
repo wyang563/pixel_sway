@@ -142,6 +142,7 @@ inline void display_task_fn(void* arg) {
     // Rate-limited per-second telemetry so serial logging never throttles 40-60+ FPS streaming.
     int64_t stats_window_start_us = 0;
     uint32_t stats_frames = 0;
+    uint32_t stats_skipped = 0;
     int64_t stats_draw_sum_us = 0;
     int64_t stats_flip_sum_us = 0;
     uint64_t stats_px_sum = 0;
@@ -187,7 +188,9 @@ inline void display_task_fn(void* arg) {
             local_payload.data(),
             ctx.pixel_mask
         );
-        ctx.frames_presented++;
+        if (!timings.skipped) {
+            ctx.frames_presented++;
+        }
 
         const int64_t now_us = esp_timer_get_time();
         if (stats_window_start_us == 0) {
@@ -201,25 +204,34 @@ inline void display_task_fn(void* arg) {
                 static_cast<unsigned>(timings.pixels_updated)
             );
         } else {
-            stats_frames++;
-            stats_draw_sum_us += timings.draw_us;
-            stats_flip_sum_us += timings.flip_us;
-            stats_px_sum += timings.pixels_updated;
+            if (timings.skipped) {
+                stats_skipped++;
+            } else {
+                stats_frames++;
+                stats_draw_sum_us += timings.draw_us;
+                stats_flip_sum_us += timings.flip_us;
+                stats_px_sum += timings.pixels_updated;
+            }
             const int64_t elapsed_us = now_us - stats_window_start_us;
-            if (elapsed_us >= 1000000LL && stats_frames > 0) {
+            if (elapsed_us >= 1000000LL && (stats_frames > 0 || stats_skipped > 0)) {
                 const double fps = (static_cast<double>(stats_frames) * 1000000.0) / static_cast<double>(elapsed_us);
+                const long long avg_draw = stats_frames > 0 ? (stats_draw_sum_us / stats_frames) : 0;
+                const long long avg_flip = stats_frames > 0 ? (stats_flip_sum_us / stats_frames) : 0;
+                const unsigned avg_px = stats_frames > 0 ? static_cast<unsigned>(stats_px_sum / stats_frames) : 0;
                 ESP_LOGI(
                     kWsTag,
-                    "Stream: %.1f FPS | #%u (total=%u) | avg draw=%lld us, flip=%lld us, px=%u",
+                    "Stream: %.1f FPS | #%u (total=%u, skip=%u) | avg draw=%lld us, flip=%lld us, px=%u",
                     fps,
                     static_cast<unsigned>(frame_number),
                     static_cast<unsigned>(ctx.frames_presented),
-                    static_cast<long long>(stats_draw_sum_us / stats_frames),
-                    static_cast<long long>(stats_flip_sum_us / stats_frames),
-                    static_cast<unsigned>(stats_px_sum / stats_frames)
+                    static_cast<unsigned>(stats_skipped),
+                    avg_draw,
+                    avg_flip,
+                    avg_px
                 );
                 stats_window_start_us = now_us;
                 stats_frames = 0;
+                stats_skipped = 0;
                 stats_draw_sum_us = 0;
                 stats_flip_sum_us = 0;
                 stats_px_sum = 0;
